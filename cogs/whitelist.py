@@ -310,7 +310,7 @@ def _find_user_id_in_request(item):
                         pass
 
         if isinstance(value, str):
-            match = re.search(r"/users/(\d+)", value)
+            match = re.search(r"users/(\d+)", value)
 
             if match:
                 return int(match.group(1))
@@ -358,38 +358,61 @@ def _extract_join_request_id(item):
 
 
 def get_join_request_id(roblox_id):
-    """
-    Lists pending requests and matches the applicant by Roblox user ID.
-    """
     url = (
         f"https://apis.roblox.com/cloud/v2/groups/"
         f"{ROBLOX_GROUP_ID}/join-requests"
     )
 
-    response = requests.get(
-        url,
-        headers=roblox_headers(),
-        timeout=15
-    )
+    page_token = None
+    seen_tokens = set()
 
-    if not response.ok:
-        raise RuntimeError(
-            f"Roblox API returned {response.status_code}: "
-            f"{response.text[:500]}"
+    print(f"[Roblox] Group: {ROBLOX_GROUP_ID}")
+    print(f"[Roblox] Looking for user: {roblox_id}")
+
+    while True:
+        params = {"maxPageSize": 100}
+
+        if page_token:
+            params["pageToken"] = page_token
+
+        response = requests.get(
+            url,
+            headers=roblox_headers(),
+            params=params,
+            timeout=15
         )
 
-    data = response.json()
-    requests_list = _extract_join_requests(data)
+        if not response.ok:
+            raise RuntimeError(
+                f"Roblox API returned {response.status_code}: "
+                f"{response.text[:500]}"
+            )
 
-    for item in requests_list:
-        item_user_id = _find_user_id_in_request(item)
+        data = response.json()
+        requests_list = _extract_join_requests(data)
 
-        if item_user_id == int(roblox_id):
-            request_id = _extract_join_request_id(item)
+        print(f"[Roblox] Found {len(requests_list)} requests")
 
-            if request_id:
-                return request_id
+        for item in requests_list:
+            item_user_id = _find_user_id_in_request(item)
 
+            print(f"[Roblox] Checking user: {item_user_id}")
+
+            if item_user_id == int(roblox_id):
+                request_id = _extract_join_request_id(item)
+
+                if request_id:
+                    print("[Roblox] Matching request found!")
+                    return request_id
+
+        page_token = data.get("nextPageToken")
+
+        if not page_token or page_token in seen_tokens:
+            break
+
+        seen_tokens.add(page_token)
+
+    print("[Roblox] No matching request found.")
     return None
 
 
